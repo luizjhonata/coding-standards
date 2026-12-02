@@ -70,6 +70,7 @@ Standalone shell helpers, installed separately from the Claude rules:
 | Command | Description |
 |---------|-------------|
 | `cs` | Claude session finder — lists recent Claude Code sessions with their directory, start/last activity times, and first/last prompts, then `cd`s into the chosen one and resumes it. Handy for picking up work after a reboot. |
+| `eod` / `sod` | End and start of the workday — `eod` saves every open Claude Code session, `sod` reopens all of them the next day, one Windows Terminal tab each, resumed where you left off. WSL only. |
 
 Usage:
 
@@ -98,6 +99,44 @@ Number to resume (Enter to cancel): 1
 ```
 
 In this example, two sessions share the same directory (`payments-api`); the `start`/`last` lines and timestamps let you tell which one continues the work you care about — usually the most recent.
+
+#### `eod` / `sod` — save and reopen your workday
+
+`cs` resumes one session at a time. `eod` and `sod` handle all of them at once: close the day with every session saved, start the next one with every session back in its own tab.
+
+```
+eod                # end of day: save every open Claude Code session, then close the terminals
+sod                # start of day: reopen all saved sessions in a new Windows Terminal window
+sod --pick         # choose which saved sessions to reopen by number
+sod --list         # show the saved sessions without opening anything
+sod --dry-run      # print the wt.exe command instead of running it
+```
+
+`eod` records, for each live interactive session, its id, name, directory, git branch with the number of uncommitted files, the last prompt and the last automatic recap. It saves them to `~/.local/state/workday/<timestamp>.json` (`latest.json` points to the newest) and prints them:
+
+```
+ 1  payments-api  ~/work/payments-api  [feat/webhook-retry, 3 uncommitted]
+      recap: Retry with backoff done; max-retries test still failing on the ceiling
+      last : add a test for the max-retries ceiling
+ 2  auth-service  ~/work/auth-service  [main]
+      last : add rate limiting to the login endpoint
+
+Saved 2 sessions to ~/.local/state/workday/2026-06-20T183012.json
+You can close the terminals now. Run `sod` to reopen them.
+```
+
+If a session is still working (background task, loop or running command), `eod` warns you: that work is lost when the terminal closes, only the conversation is kept.
+
+`sod` opens one tab per session, in the session's directory, running `claude --resume <id>`. Sessions that are already running are skipped. When you exit Claude, the tab stays open with a normal shell.
+
+**Shell support.** Each tab runs your login shell, taken from `$SHELL` (`/bin/bash` when it is not set), started as a login and interactive shell so your rc file loads — the same `PATH`, aliases and environment you get in a new terminal. It works with any shell that accepts `-l -i -c` — bash, zsh, fish and sh. To use a different shell for the tabs, change your login shell (`chsh -s $(which fish)`) or run `SHELL=/usr/bin/fish sod`.
+
+**Requirements and limits**
+
+- WSL with Windows Terminal (`wt.exe`). The tabs open in the WSL distribution you run `sod` from (`$WSL_DISTRO_NAME`). macOS and native Linux are not supported yet.
+- `claude-sessions.py` must sit next to `workday.py` (`eod` reuses its prompt parsing). The installer takes care of it.
+- It reads files that Claude Code writes for its own use (`~/.claude/sessions/*.json` and the session transcripts). A Claude Code update may change them and break `eod`.
+- Known issue: after closing a window opened by `sod` with its X button, running `sod` again may report those sessions as "Already running". Closing every terminal (so WSL shuts down) clears it.
 
 ## Installation
 
@@ -145,16 +184,33 @@ curl -fsSL https://raw.githubusercontent.com/luizjhonata/coding-standards/main/i
 curl -fsSL https://raw.githubusercontent.com/luizjhonata/coding-standards/main/install-cs.sh | sh -s -- /path/to/your/rc-file
 ```
 
+### `eod` / `sod` workday commands (separate installer)
+
+Installs `~/.local/bin/workday.py` and the `eod` and `sod` symlinks to it, plus `~/.local/bin/claude-sessions.py` when it is not there yet (an existing copy, for example from `cs`, is kept). Requires WSL with Windows Terminal, `python3` (3.8+), the `claude` CLI, and `~/.local/bin` in your `PATH`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luizjhonata/coding-standards/main/install-workday.sh | sh
+```
+
+To overwrite an existing `workday.py` without prompting:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luizjhonata/coding-standards/main/install-workday.sh | sh -s -- --force
+```
+
 ## Structure
 
 ```
 coding-standards/
 ├── install-rules.sh
 ├── install-cs.sh
+├── install-workday.sh
 ├── cli/
-│   └── cs/
-│       ├── claude-sessions.py
-│       └── cs.sh
+│   ├── cs/
+│   │   ├── claude-sessions.py
+│   │   └── cs.sh
+│   └── workday/
+│       └── workday.py
 └── claude/
     ├── CLAUDE.md
     ├── commands/
